@@ -1613,9 +1613,7 @@ export default function Home() {
     center = selectedGroup ? (
       <GroupChat key={selectedGroup.id} group={selectedGroup} myProfileId={myProfile.id} myName={myProfile.display_name} onBack={() => setSelectedGroup(null)} language={language} />
     ) : (
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        <GroupList groups={groups} myProfile={myProfile} onlineUsers={onlineProfiles} unreadByGroupId={unreadByGroupId} onCreateGroup={onCreateGroup} onJoinGroup={onJoinGroup} onOpenGroup={onOpenGroup} onDeleteGroup={onDeleteGroup} language={language} />
-      </div>
+      <GroupList groups={groups} myProfile={myProfile} onlineUsers={onlineProfiles} unreadByGroupId={unreadByGroupId} onCreateGroup={onCreateGroup} onJoinGroup={onJoinGroup} onOpenGroup={onOpenGroup} onDeleteGroup={onDeleteGroup} language={language} />
     );
   } else {
     center = <PublicChat key={myProfile.id} profile={myProfile} language={language} isOnline={isOnline} searchQuery={searchQuery} />;
