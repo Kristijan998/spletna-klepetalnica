@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Hash, Home as HomeIcon, Mail, MessagesSquare, Settings, User } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { presenceDotClass } from "@/components/utils/presence";
 
 export function ChattkoLogo({ size = 16 }) {
   return (
@@ -146,7 +147,7 @@ export function PresenceList({ sl, people, myId, selectedId, onPick, onOpenChat 
         {sl ? "Prisotni" : "Online"} <span>{people.length}</span>
       </h2>
       <ul className="k-users">
-        {people.map(({ profile, online }) => {
+        {people.map(({ profile, online, idle }) => {
           const age = getAge(profile.birth_year);
           const me = profile.id === myId;
           return (
@@ -158,7 +159,7 @@ export function PresenceList({ sl, people, myId, selectedId, onPick, onOpenChat 
                 onDoubleClick={() => !me && onOpenChat(profile)}
                 title={me ? undefined : sl ? "Klik: profil · dvoklik: zasebni pogovor" : "Click: profile · double-click: private chat"}
               >
-                <span className={`k-dot${online ? "" : " k-away"}`} aria-hidden="true" />
+                <span className={presenceDotClass(online, idle)} aria-hidden="true" />
                 <span className="k-nm">{profile.display_name}</span>
                 {me && <span className="k-you">({sl ? "ti" : "you"})</span>}
                 <small>
@@ -194,7 +195,7 @@ export function ClassicDialog({ open, onOpenChange, title, description = undefin
 }
 
 /* Profil drugega uporabnika */
-export function ProfileDialog({ sl, profile, online, onClose, onChat }) {
+export function ProfileDialog({ sl, profile, online, idle = false, onClose, onChat }) {
   const [idx, setIdx] = useState(0);
   if (!profile) return null;
   const age = getAge(profile.birth_year);
@@ -221,7 +222,7 @@ export function ProfileDialog({ sl, profile, online, onClose, onChat }) {
           {profile.gender && (<><dt>{sl ? "Spol" : "Gender"}</dt><dd>{profile.gender}</dd></>)}
           {place && (<><dt>{sl ? "Kraj" : "Place"}</dt><dd>{place}</dd></>)}
           <dt>{sl ? "Stanje" : "Status"}</dt>
-          <dd><span className={`k-dot${online ? "" : " k-away"}`} /> {online ? (sl ? "Na voljo" : "Available") : (sl ? "Odsoten" : "Away")}</dd>
+          <dd><span className={presenceDotClass(online, idle)} /> {!online ? (sl ? "Ni prijavljen" : "Offline") : idle ? (sl ? "Neaktiven" : "Idle") : (sl ? "Na voljo" : "Available")}</dd>
         </dl>
       </div>
       <div className="k-field">
@@ -265,12 +266,12 @@ export function NewChatDialog({ sl, open, onOpenChange, people, onPick }) {
         <span style={{ color: "var(--k-muted)" }}>{sl ? "Trenutno ni nikogar na voljo." : "Nobody is online right now."}</span>
       ) : (
         <ul className="k-users k-pick">
-          {people.map(({ profile, online }) => {
+          {people.map(({ profile, online, idle }) => {
             const age = getAge(profile.birth_year);
             return (
               <li key={profile.id}>
                 <button type="button" onClick={() => onPick(profile)}>
-                  <span className={`k-dot${online ? "" : " k-away"}`} aria-hidden="true" />
+                  <span className={presenceDotClass(online, idle)} aria-hidden="true" />
                   <span className="k-nm">{profile.display_name}</span>
                   <small>
                     {genderShort(profile.gender)} {age ?? ""}{profile.city ? ` · ${profile.city}` : ""}

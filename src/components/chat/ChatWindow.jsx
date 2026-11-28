@@ -4,6 +4,7 @@ import { Paperclip, Camera, Smile, Download, Image as ImageIcon, Loader2, Ban, F
 import EmojiPicker, { Theme } from "emoji-picker-react";
 import { toast } from "sonner";
 import { Avatar, ClassicDialog, ProfileDialog, getAge } from "@/components/chat/ClassicLayout";
+import { isProfileIdle, isProfilePresent, presenceDotClass } from "@/components/utils/presence";
 
 // eslint-disable-next-line no-unused-vars
 export default function ChatWindow({ room, myProfileId, myName, partnerName, onBack, onPartnerOffline, onUserBlocked, language = "sl", searchQuery = "" }) {
@@ -189,15 +190,10 @@ export default function ChatWindow({ room, myProfileId, myName, partnerName, onB
     };
   };
 
-  const isProfileOnline = (profile) => {
-    if (!profile?.is_online) return false;
-    if (!profile?.last_activity) return true;
-    const last = new Date(profile.last_activity).getTime();
-    if (Number.isNaN(last)) return Boolean(profile.is_online);
-    return Date.now() - last < 5 * 60 * 1000;
-  };
+  const isProfileOnline = isProfilePresent;
 
   const partnerOnline = isProfileOnline(partnerProfile);
+  const partnerIdle = isProfileIdle(partnerProfile);
 
   const loadPartnerProfile = async () => {
     try {
@@ -613,10 +609,10 @@ export default function ChatWindow({ room, myProfileId, myName, partnerName, onB
         <button type="button" onClick={openPartnerProfileGallery} className="k-avatar-sm" aria-label={t("Ogled profila", "View profile")} title={t("Ogled profila", "View profile")} style={{ background: "transparent" }}>
           <Avatar profile={partnerProfile || { display_name: partnerName }} className="k-avatar-sm" />
         </button>
-        <span className={`k-dot${partnerOnline ? "" : " k-away"}`} aria-hidden="true" />
+        <span className={presenceDotClass(partnerOnline, partnerIdle)} aria-hidden="true" />
         <b>{partnerName}</b>
         <span className="k-meta">
-          · {partnerOnline ? t("Na voljo", "Available") : t("Ni na voljo", "Offline")}
+          · {!partnerOnline ? t("Ni na voljo", "Offline") : partnerIdle ? t("Neaktiven", "Idle") : t("Na voljo", "Available")}
           {age !== null && ` · ${age} ${t("let", "y")}`}
           {place && ` · ${place}`}
         </span>
@@ -746,6 +742,7 @@ export default function ChatWindow({ room, myProfileId, myName, partnerName, onB
           sl={language !== "en"}
           profile={partnerProfile}
           online={partnerOnline}
+          idle={partnerIdle}
           onClose={() => setShowProfileModal(false)}
           onChat={() => setShowProfileModal(false)}
         />

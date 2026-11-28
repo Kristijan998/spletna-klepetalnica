@@ -20,6 +20,7 @@ import InactivityMonitor from "@/components/chat/InactivityMonitor";
 import { ClassicWindow, NewChatDialog, PresenceList, ProfileDialog, ToolButton, TreeNav } from "@/components/chat/ClassicLayout";
 
 import { t } from "@/components/utils/translations";
+import { AUTO_LOGOUT_MS, IDLE_AFTER_MS, getActivityAge, isProfileIdle, isProfilePresent } from "@/components/utils/presence";
 import { useTheme } from "@/hooks/use-theme";
 import { createPageUrl } from "@/utils";
 
@@ -46,9 +47,6 @@ function getInitialLanguage() {
   }
 }
 
-// How long a user is considered online without heartbeat updates.
-// Keep reasonably short; we use 60s so users remain visible as "recently active" for one minute.
-const ONLINE_STALE_MS = 60 * 1000;
 // How long offline users stay visible in Users tab before they are hidden.
 const OFFLINE_VISIBLE_MS = 3 * 60 * 1000;
 // Auto-delete groups after 3 minutes with no active members.
@@ -111,16 +109,8 @@ function safeStorageRemove(storage, key) {
   }
 }
 
-function isProfileOnline(profile) {
-  // Online = recently active heartbeat.
-  // Without a valid last_activity timestamp we treat the user as offline to avoid "ghost" users.
-  if (!profile?.is_online) return false;
-  if (!profile?.last_activity) return false;
-
-  const last = new Date(profile.last_activity).getTime();
-  if (Number.isNaN(last)) return false;
-  return Date.now() - last < ONLINE_STALE_MS;
-}
+// Online = prijavljen in aktiven v zadnjih 30 minutah (rumena pika po nekaj minutah neaktivnosti).
+const isProfileOnline = isProfilePresent;
 
 // Izbriše vse zasebne pogovore uporabnika; sporočila izbriše baza (on delete cascade) ali lokalno spodaj.
 async function deleteRoomsOf(profileId) {
@@ -148,11 +138,8 @@ async function deleteRoomsOf(profileId) {
 }
 
 function isRecentlyOffline(profile) {
-  if (!profile?.last_activity) return false;
-  const last = new Date(profile.last_activity).getTime();
-  if (Number.isNaN(last)) return false;
-  const age = Date.now() - last;
-  return age >= ONLINE_STALE_MS && age < OFFLINE_VISIBLE_MS;
+  if (isProfilePresent(profile)) return false;
+  return getActivityAge(profile) < OFFLINE_VISIBLE_MS;
 }
 
 function normalizeCountry(value) {
@@ -649,7 +636,7 @@ export default function Home() {
       const scheduleKey = `logout_scheduled_${restoreId}`;
       const schedule = safeJsonParse(safeStorageGet(window.localStorage, scheduleKey));
       safeStorageRemove(window.localStorage, scheduleKey);
-      if (schedule && Date.now() - schedule.scheduledTime >= 10 * 60 * 1000) {
+      if (schedule && Date.now() - schedule.scheduledTime >= AUTO_LOGOUT_MS) {
         await deleteRoomsOf(restoreId);
         await db.entities.ChatProfile.delete(restoreId).catch(console.error);
         clearGuestAuth();
@@ -802,7 +789,14 @@ export default function Home() {
     const id = myProfile?.id || adminProfile?.id;
     if (!id) return;
 
+    // last_activity posodabljamo samo, dokler je uporabnik dejansko aktiven.
+    // Tako drugi vidijo rumeno piko, ko je nekaj minut neaktiven.
+    let lastInteraction = Date.now();
+    let lastSent = 0;
+    let wasIdle = false;
+
     const updateAndBroadcast = async () => {
+      lastSent = Date.now();
       await markProfileOnline(id);
       // Broadcast every activity update so other tabs know we're online
       try {
@@ -812,9 +806,30 @@ export default function Home() {
       }
     };
 
+    const tick = () => {
+      const now = Date.now();
+      if (now - lastInteraction >= IDLE_AFTER_MS) {
+        wasIdle = true;
+        return; // neaktiven – last_activity ostane na zadnji aktivnosti
+      }
+      if (now - lastSent >= 15000) updateAndBroadcast();
+    };
+
+    const onInteraction = () => {
+      if (document.visibilityState === "hidden") return;
+      lastInteraction = Date.now();
+      // Ob vrnitvi iz neaktivnosti takoj spet zelena pika.
+      if (wasIdle || Date.now() - lastSent >= 15000) {
+        wasIdle = false;
+        updateAndBroadcast();
+      }
+    };
+
+    const interactionEvents = ["mousedown", "mousemove", "keydown", "scroll", "touchstart", "click", "visibilitychange"];
+    interactionEvents.forEach((evt) => window.addEventListener(evt, onInteraction, { passive: true }));
+
     updateAndBroadcast();
-    // Update every 1 second for fastest possible sync
-    activityIntervalRef.current = setInterval(updateAndBroadcast, 1000);
+    activityIntervalRef.current = setInterval(tick, 5000);
 
     const onBeforeUnload = () => {
       markProfileOffline(id);
@@ -834,6 +849,7 @@ export default function Home() {
         clearInterval(activityIntervalRef.current);
         activityIntervalRef.current = null;
       }
+      interactionEvents.forEach((evt) => window.removeEventListener(evt, onInteraction));
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("pagehide", onPageHide);
     };
@@ -1377,12 +1393,10 @@ export default function Home() {
   );
 
 
-  // 10-minute auto-logout if user is inactive or closes browser
+  // 30-minute auto-logout if user is inactive or closes browser
   useEffect(() => {
     if (!myProfile?.id) return;
 
-    const AUTO_LOGOUT_MINUTES = 10;
-    const AUTO_LOGOUT_MS = AUTO_LOGOUT_MINUTES * 60 * 1000;
     const profileId = myProfile.id;
 
     let logoutTimer = setTimeout(async () => {
@@ -1498,12 +1512,12 @@ export default function Home() {
   const partnerProfile = partnerId ? visibleProfiles.find((p) => p.id === partnerId) : null;
 
   // Med prisotnimi so samo uporabniki, ki so res prijavljeni (brez nedavno odsotnih).
-  const peopleAll = [{ profile: myProfile, online: true }, ...onlineProfiles.map((p) => ({ profile: p, online: true }))];
+  const peopleAll = [{ profile: myProfile, online: true }, ...onlineProfiles.map((p) => ({ profile: p, online: true, idle: isProfileIdle(p) }))];
   const peopleHere =
     selectedRoom && view === "main"
       ? [
           { profile: myProfile, online: true },
-          ...(partnerProfile && isProfileOnline(partnerProfile) ? [{ profile: partnerProfile, online: true }] : []),
+          ...(partnerProfile && isProfileOnline(partnerProfile) ? [{ profile: partnerProfile, online: true, idle: isProfileIdle(partnerProfile) }] : []),
         ]
       : peopleAll;
 
@@ -1683,6 +1697,7 @@ export default function Home() {
           sl={sl}
           profile={visibleProfiles.find((p) => p.id === profileDialog.id) || profileDialog}
           online={isProfileOnline(visibleProfiles.find((p) => p.id === profileDialog.id) || profileDialog)}
+          idle={isProfileIdle(visibleProfiles.find((p) => p.id === profileDialog.id) || profileDialog)}
           onClose={() => setProfileDialog(null)}
           onChat={startChat}
         />
@@ -1691,7 +1706,7 @@ export default function Home() {
         sl={sl}
         open={newChatOpen}
         onOpenChange={setNewChatOpen}
-        people={onlineProfiles.map((p) => ({ profile: p, online: true }))}
+        people={onlineProfiles.map((p) => ({ profile: p, online: true, idle: isProfileIdle(p) }))}
         onPick={startChat}
       />
       <InactivityMonitor isActive={Boolean(myProfile?.id)} onLogout={logoutGuest} onStayActive={() => markProfileOnline(myProfile.id)} />

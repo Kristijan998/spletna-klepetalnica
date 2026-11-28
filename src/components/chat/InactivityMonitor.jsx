@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { AUTO_LOGOUT_MS, LOGOUT_WARNING_MS } from "@/components/utils/presence";
 
 export default function InactivityMonitor({ isActive, onLogout, onStayActive }) {
   const [showWarning, setShowWarning] = useState(false);
@@ -34,15 +35,14 @@ export default function InactivityMonitor({ isActive, onLogout, onStayActive }) 
 
     const checkInactivity = setInterval(() => {
       const inactiveTime = Date.now() - lastActivity;
-      const inactiveMinutes = Math.floor(inactiveTime / 60000);
 
-      // Show warning after 9 minutes (1 minute before logout)
-      if (inactiveMinutes >= 9 && !showWarning) {
+      // Show warning 1 minute before logout
+      if (inactiveTime >= LOGOUT_WARNING_MS && !showWarning) {
         setShowWarning(true);
       }
 
-      // Auto logout after 10 minutes
-      if (inactiveMinutes >= 10) {
+      // Auto logout after 30 minutes
+      if (inactiveTime >= AUTO_LOGOUT_MS) {
         onLogout();
       }
     }, 1000);

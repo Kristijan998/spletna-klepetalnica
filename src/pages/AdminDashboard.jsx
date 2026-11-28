@@ -10,13 +10,14 @@ import { AlertTriangle, ArrowLeft, Ban, LogOut, MessageSquare, Moon, Search, Shi
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { useTheme } from "@/hooks/use-theme";
 import { toast } from "sonner";
+import { AUTO_LOGOUT_MS } from "@/components/utils/presence";
 
 function isProfileOnline(profile) {
   if (!profile?.is_online) return false;
   if (!profile?.last_activity) return true;
   const last = new Date(profile.last_activity).getTime();
   if (Number.isNaN(last)) return Boolean(profile.is_online);
-  return Date.now() - last < 5 * 60 * 1000;
+  return Date.now() - last < AUTO_LOGOUT_MS;
 }
 
 function toLocalDayKey(value) {
